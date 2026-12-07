@@ -10,9 +10,11 @@ var RECTIF_OWA = {
     roles: ["button", "menuitem"],
   },
   to: {
-    css: ['div[role="textbox"][aria-label="To"]', 'div[role="textbox"][aria-label="À"]', 'div[role="textbox"][aria-label="A"]'],
-    labels: [/^to$/i, /^à$/i, /^a$/i, /^destinataires?$/i],
+    // Outlook : zone éditable sans rôle, aria-label « À » (FR) / « To » (EN)
+    css: ['[contenteditable="true"][aria-label="À"]', '[contenteditable="true"][aria-label="To"]', 'div[role="textbox"][aria-label="To"]', 'div[role="textbox"][aria-label="À"]'],
+    labels: [/^to$/i, /^à$/i, /^destinataires?$/i],
     roles: ["textbox", "combobox"],
+    editable: true,
   },
   subject: {
     css: ['input[aria-label="Add a subject"]', 'input[aria-label="Ajouter un objet"]', 'input[aria-label="Subject"]', 'input[aria-label="Objet"]'],
@@ -21,7 +23,7 @@ var RECTIF_OWA = {
     tags: ["INPUT"],
   },
   body: {
-    css: ['div[role="textbox"][aria-label^="Message body"]', 'div[role="textbox"][aria-label^="Corps du message"]'],
+    css: ['div[role="textbox"][aria-label^="Message body"]', 'div[role="textbox"][aria-label^="Corps du message"]', '[contenteditable="true"][aria-label^="Corps du message"]', '[contenteditable="true"][aria-label^="Message body"]'],
     labels: [/^message body/i, /^corps du message/i],
     roles: ["textbox"],
   },
@@ -47,13 +49,13 @@ var RECTIF_OWA = {
     roles: ["button"],
   },
   discard: {
-    css: ['button[aria-label="Discard"]', 'button[aria-label="Ignorer"]'],
-    labels: [/^discard$/i, /^ignorer$/i, /^supprimer le brouillon$/i],
+    css: ['button[aria-label="Abandonner"]', 'button[aria-label="Discard"]'],
+    labels: [/^abandonner$/i, /^discard$/i, /^supprimer le brouillon$/i],
     roles: ["button"],
   },
   confirmDiscard: {
     css: [],
-    labels: [/^(ok|discard|ignorer|supprimer)$/i],
+    labels: [/^(ok|discard|abandonner|supprimer)$/i],
     roles: ["button"],
   },
 };

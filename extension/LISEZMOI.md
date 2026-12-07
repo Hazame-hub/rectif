@@ -19,14 +19,23 @@ non approuvées : il faut demander à l'informatique de l'autoriser.
 
 1. Ouvrir Outlook sur le web dans le navigateur et se connecter (boîte de réception affichée).
 2. Cliquer sur l'icône **Rectif Envoi** : la page d'envoi s'ouvre.
-3. **Vérifier** : ouvre un message vide, contrôle que tout est trouvé, puis le supprime (rien n'est envoyé).
-4. Choisir le dossier des factures, saisir le destinataire. Objet par défaut : `{nom}` (nom du fichier sans .pdf).
+3. Choisir le dossier des factures, saisir le destinataire. Objet par défaut : `{nom}` (nom du fichier sans .pdf).
+4. **Vérifier** : prépare un vrai message (destinataire, objet, première facture en pièce jointe),
+   contrôle que « Envoyer » est prêt, puis abandonne le brouillon. Rien n'est envoyé.
 5. **Envoyer un test** : les 3 premières factures partent vers votre adresse.
 6. **Envoyer toutes les factures** → taper `ENVOYER`. L'envoi se déroule dans l'onglet Outlook,
    avec un bandeau de suivi et un bouton « Arrêter ».
 
+## Mettre à jour l'extension
+
+Remplacer le contenu du dossier `rectif-envoi` par la nouvelle version, puis dans
+`edge://extensions` / `chrome://extensions` cliquer sur la flèche circulaire **Recharger** de Rectif Envoi.
+Recharger aussi l'onglet Outlook (F5).
+
 ## Sécurités
 
+- La pièce jointe passe uniquement par « Joindre un fichier » → « Parcourir cet ordinateur »
+  (jamais par « Charger et partager », qui enverrait un lien OneDrive).
 - Aucun e-mail ne part sans sa pièce jointe : si la facture n'apparaît pas dans le message,
   le brouillon est supprimé et l'erreur est notée.
 - Journal : une facture envoyée à une adresse ne repart jamais vers cette adresse

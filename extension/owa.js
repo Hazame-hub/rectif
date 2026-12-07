@@ -28,7 +28,7 @@
     const roles = spec.roles || [];
     const roleSel = roles.map((r) => `[role="${r}"]`).join(",");
     const tagSel = (spec.tags || []).map((t) => t.toLowerCase()).join(",");
-    const candidates = root.querySelectorAll([roleSel, roles.includes("button") ? "button" : "", tagSel].filter(Boolean).join(","));
+    const candidates = root.querySelectorAll([roleSel, roles.includes("button") ? "button" : "", tagSel, spec.editable ? '[contenteditable="true"]' : ""].filter(Boolean).join(","));
     for (const el of candidates) {
       if (!visible(el)) continue;
       const lab = labelOf(el);
@@ -89,28 +89,28 @@
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return new File([bytes], name, { type: "application/pdf", lastModified: Date.now() });
   }
-  // Zone du message en cours de rédaction : le plus petit bloc qui contient à la fois l'objet et « Envoyer ».
+  // Zone du message en cours de rédaction : le plus petit bloc qui contient l'objet et le corps du message.
   function composeRoot() {
     const subject = find(S.subject);
     if (!subject) return null;
     let el = subject.parentElement;
     while (el && el !== document.body) {
-      if (find(S.send, el)) return el;
+      if (find(S.body, el)) return el;
       el = el.parentElement;
     }
-    return document.body;
+    return null;
   }
+  // Carte de pièce jointe d'Outlook : élément dont le title est le nom du fichier,
+  // ou « option » dont l'aria-label commence par le nom du fichier (« WPO442.pdf Ouvrir 73 Ko »).
   function attachmentCount(name) {
     const root = composeRoot();
     if (!root) return 0;
-    const base = name.replace(/\.pdf$/i, "");
     let n = 0;
-    for (const el of root.querySelectorAll("*")) {
-      if (el.closest("#rectif-panel") || !visible(el)) continue;
-      if (el.closest('[role="textbox"]')) continue; // jamais le texte du message ni les champs
-      const attr = `${el.getAttribute("title") || ""} ${el.getAttribute("aria-label") || ""}`;
-      const leafText = el.childElementCount === 0 ? el.textContent || "" : "";
-      if (attr.includes(base) || attr.includes(name) || leafText.includes(name) || leafText.trim() === base) n++;
+    for (const el of root.querySelectorAll("[title],[aria-label]")) {
+      if (el.closest("#rectif-panel") || el.closest('[contenteditable="true"]') || !visible(el)) continue;
+      const t = (el.getAttribute("title") || "").trim();
+      const a = (el.getAttribute("aria-label") || "").trim();
+      if (t === name || a === name || a.startsWith(name + " ")) n++;
     }
     return n;
   }
@@ -123,13 +123,6 @@
     }
     return false;
   }
-  function dropOn(target, file) {
-    const dt = new DataTransfer();
-    dt.items.add(file);
-    for (const type of ["dragenter", "dragover", "drop"]) {
-      target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
-    }
-  }
   function putInInput(input, file) {
     const dt = new DataTransfer();
     dt.items.add(file);
@@ -137,35 +130,28 @@
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
-  async function attach(file, body) {
-    // 1) glisser-déposer dans le corps du message
-    if (body) {
-      dropOn(body, file);
-      if (await waitAttachment(file.name, 8000)) return "glisser-déposer";
-    }
-    // 2) bouton « Joindre » → « Parcourir cet ordinateur » → champ fichier intercepté
+  async function attach(file) {
+    // « Joindre un fichier » → « Parcourir cet ordinateur » : Outlook ouvre son champ fichier,
+    // que owa-main.js garde dans la page au lieu d'ouvrir la fenêtre de Windows.
+    // Jamais un autre champ fichier : certains envoient vers OneDrive (« Charger et partager »).
     document.documentElement.dataset.rectifCapture = "1";
     try {
       document.querySelectorAll("input[data-rectif-captured]").forEach((i) => i.removeAttribute("data-rectif-captured"));
       const btn = find(S.attach);
-      if (!btn) throw new Error("bouton « Joindre » introuvable");
+      if (!btn) throw new Error("bouton « Joindre un fichier » introuvable");
       click(btn);
-      const browse = await waitFor(S.browseComputer, 4000);
-      if (browse) click(browse);
+      const browse = await waitFor(S.browseComputer, 5000);
+      if (!browse) throw new Error("option « Parcourir cet ordinateur » introuvable");
+      click(browse);
       let input = null;
       const t0 = Date.now();
       while (!input && Date.now() - t0 < 5000) {
         input = document.querySelector("input[data-rectif-captured]");
-        await sleep(200);
+        if (!input) await sleep(200);
       }
-      if (!input) {
-        // dernier recours : un champ fichier déjà présent dans la page
-        input = [...document.querySelectorAll('input[type="file"]')].pop() || null;
-      }
-      if (!input) throw new Error("champ de pièce jointe introuvable");
-      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); // ferme le menu
+      if (!input) throw new Error("Outlook n'a pas ouvert son champ de pièce jointe");
       putInInput(input, file);
-      if (await waitAttachment(file.name, 15000)) return "bouton Joindre";
+      if (await waitAttachment(file.name, 20000)) return "Parcourir cet ordinateur";
       throw new Error("la pièce jointe n'apparaît pas dans le message");
     } finally {
       delete document.documentElement.dataset.rectifCapture;
@@ -199,7 +185,7 @@
   }
 
   // ------------------------------------------------------------------ un e-mail
-  async function sendOne(item) {
+  async function sendOne(item, dryRun = false) {
     let step = "ouverture du nouveau message";
     let opened = false;
     try {
@@ -239,7 +225,7 @@
 
       step = "pièce jointe";
       const file = b64ToFile(item.base64, item.name);
-      const how = await attach(file, body);
+      const how = await attach(file);
       await waitUploads();
 
       step = "contrôle avant envoi";
@@ -248,6 +234,11 @@
       step = "envoi";
       const send = await waitFor(S.send, 5000);
       if (!send) throw new Error("bouton « Envoyer » introuvable");
+      if (dryRun) {
+        const ready = !send.disabled && send.getAttribute("aria-disabled") !== "true";
+        const gone = await discardDraft();
+        return { ok: ready && gone, how, dryRun: true, error: ready ? (gone ? "" : "brouillon de répétition à supprimer à la main") : "le bouton « Envoyer » n'est pas activé (destinataire non reconnu ?)" };
+      }
       click(send);
       // fenêtre de confirmation éventuelle
       await sleep(1200);
@@ -266,30 +257,29 @@
     }
   }
 
-  // ------------------------------------------------------------------ diagnostic (n'envoie rien)
-  async function diagnose() {
+  // ------------------------------------------------------------------ vérification (répétition complète, n'envoie rien)
+  async function diagnose(item) {
     const report = [];
     const add = (name, ok, detail = "") => report.push({ name, ok, detail });
     const nm = await waitFor(S.newMail, 8000);
-    add("Bouton « Nouveau message »", !!nm, nm ? labelOf(nm) : "");
+    add("Bouton « Nouveau message »", !!nm);
     if (!nm) return report;
     if (find(S.subject)) {
-      add("Aucun message déjà ouvert", false, "un brouillon est ouvert : fermez-le d'abord");
+      add("Aucun message déjà ouvert", false, "un brouillon est ouvert dans Outlook : envoyez-le ou abandonnez-le d'abord");
       return report;
     }
-    click(nm);
-    const subject = await waitFor(S.subject, 15000);
-    add("Formulaire de nouveau message", !!subject);
-    if (!subject) return report;
-    add("Champ « À »", !!(await waitFor(S.to, 4000)));
-    add("Champ « Objet »", true, subject.getAttribute("aria-label") || "");
-    add("Corps du message", !!find(S.body));
-    const att = find(S.attach);
-    add("Bouton « Joindre »", !!att, att ? labelOf(att) : "");
-    add("Bouton « Envoyer »", !!find(S.send));
-    // fermer le brouillon sans l'envoyer
-    const gone = await discardDraft();
-    add("Brouillon de test supprimé", gone, gone ? "" : "supprimez-le à la main (bouton Ignorer)");
+    if (!item) {
+      add("Répétition", false, "choisissez d'abord les factures et le destinataire");
+      return report;
+    }
+    const r = await sendOne(item, true);
+    if (r.ok) {
+      add("Destinataire, objet et pièce jointe remplis", true, `${item.to} · « ${item.subject} » · ${item.name}`);
+      add("Bouton « Envoyer » prêt", true);
+      add("Brouillon de répétition abandonné (rien n'a été envoyé)", true);
+    } else {
+      add("Répétition", false, r.error);
+    }
     return report;
   }
 
@@ -365,12 +355,14 @@
     await chrome.runtime.sendMessage({ type: "rectif:finished", jobId: job.jobId, ok, ko, stopped: stopRequested }).catch(() => {});
   }
 
+  window.__rectifTest = { sendOne, diagnose, find };
+  if (typeof chrome === "undefined" || !chrome.runtime?.onMessage) return; // hors extension (tests)
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (msg.type === "rectif:ping") {
       reply({ ok: true, running, ready: !!find(S.newMail) });
     } else if (msg.type === "rectif:diagnose") {
       if (running) return reply({ error: "un envoi est en cours" });
-      diagnose().then((r) => reply({ report: r }));
+      diagnose(msg.item).then((r) => reply({ report: r }));
       return true;
     } else if (msg.type === "rectif:start") {
       if (running) return reply({ error: "un envoi est déjà en cours" });

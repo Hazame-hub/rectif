@@ -138,10 +138,17 @@ async function diagnose() {
   const box = $("diagReport");
   box.classList.remove("hidden");
   if (!tab) return (box.innerHTML = "Ouvrez d'abord Outlook (bouton « Ouvrir Outlook ») et connectez-vous.");
-  box.textContent = "Vérification en cours dans l'onglet Outlook… (un message vide s'ouvre puis se ferme ; rien n'est envoyé)";
+  const f = state.files[0];
+  const to = $("to").value.trim();
+  if (!f || !validEmail(to)) {
+    box.textContent = "Choisissez d'abord les factures (étape 2) et le destinataire (étape 3) : la vérification prépare un vrai message avec la première facture, puis l'abandonne.";
+    return;
+  }
+  box.textContent = `Vérification en cours dans l'onglet Outlook : un message vers ${to} avec ${f.name} est préparé puis abandonné. Rien n'est envoyé.`;
   await chrome.tabs.update(tab.id, { active: true });
   try {
-    const r = await chrome.tabs.sendMessage(tab.id, { type: "rectif:diagnose" });
+    const item = { name: f.name, to, subject: fill($("subject").value || "{nom}", f), body: $("body").value.trim() ? fill($("body").value.trim(), f) : "", base64: toBase64(await f.arrayBuffer()) };
+    const r = await chrome.tabs.sendMessage(tab.id, { type: "rectif:diagnose", item });
     if (r.error) throw new Error(r.error);
     box.innerHTML = r.report.map((x) => `<div>${x.ok ? "✅" : "❌"} ${esc(x.name)} ${x.detail ? `<span class="muted">— ${esc(x.detail)}</span>` : ""}</div>`).join("");
     const allOk = r.report.every((x) => x.ok);
