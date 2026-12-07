@@ -501,14 +501,135 @@ pub fn apply_with(
 }
 
 
+/// Un caractère de la page d'origine (avant modification).
+#[derive(Clone)]
+struct Ch {
+    c: char,
+    bb: BBox,
+    origine: [f32; 2],
+    taille: f32,
+}
+
+/// Une réécriture : un segment de ligne, depuis la première occurrence jusqu'à la fin du segment.
+/// Réécrire toute la fin du segment (et pas seulement le mot) évite que le nouveau texte, s'il est
+/// plus long, ne chevauche la suite de la ligne (ex. « SOLVAY » -> « SYENSQO » devant « FRANCE »).
+struct Reecriture<'a> {
+    rect: BBox,
+    origine: [f32; 2],
+    texte: String,
+    largeur_dispo: f32,
+    modele: &'a Occurrence,
+    n: usize,
+}
+
+fn chars_de_page(tp: &mupdf::TextPage) -> Vec<Vec<Ch>> {
+    let mut lignes = vec![];
+    for block in tp.blocks() {
+        if block.r#type() != TextBlockType::Text {
+            continue;
+        }
+        for line in block.lines() {
+            let v: Vec<Ch> = line
+                .chars()
+                .map(|ch| {
+                    let o = ch.origin();
+                    Ch { c: ch.char().unwrap_or(' '), bb: BBox::from_rect(quad_rect(ch.quad())), origine: [o.x, o.y], taille: ch.size() }
+                })
+                .collect();
+            if !v.is_empty() {
+                lignes.push(v);
+            }
+        }
+    }
+    lignes
+}
+
+fn centre_dans(c: &Ch, r: &BBox) -> bool {
+    c.bb.center_in(&BBox { x0: r.x0 - 0.5, y0: r.y0 - 0.5, x1: r.x1 + 0.5, y1: r.y1 + 0.5 })
+}
+
+/// Prépare les réécritures d'une page à partir des occurrences retenues.
+fn planifier<'a>(lignes: &[Vec<Ch>], occs: &[&'a Occurrence], largeur_page: f32) -> Vec<Reecriture<'a>> {
+    // occurrence -> (ligne, début, fin) en indices de caractères
+    let mut par_ligne: BTreeMap<usize, Vec<(usize, usize, &'a Occurrence)>> = BTreeMap::new();
+    for o in occs {
+        'recherche: for (li, l) in lignes.iter().enumerate() {
+            let idx: Vec<usize> = (0..l.len()).filter(|&i| !l[i].c.is_whitespace() && centre_dans(&l[i], &o.rect)).collect();
+            if let (Some(&a), Some(&b)) = (idx.first(), idx.last()) {
+                par_ligne.entry(li).or_default().push((a, b + 1, *o));
+                break 'recherche;
+            }
+        }
+    }
+
+    let mut out = vec![];
+    for (li, mut ms) in par_ligne {
+        let l = &lignes[li];
+        ms.sort_by_key(|m| m.0);
+        let debut = ms[0].0;
+        // fin du segment : on s'arrête à un grand blanc (colonne suivante, tabulation)
+        let mut fin = ms.last().unwrap().1;
+        while fin < l.len() {
+            let ecart = l[fin].bb.x0 - l[fin - 1].bb.x1;
+            if ecart > l[fin - 1].taille * 1.5 {
+                break;
+            }
+            fin += 1;
+        }
+        // texte réécrit : occurrences remplacées, le reste recopié
+        let mut texte = String::new();
+        let mut i = debut;
+        let mut k = 0;
+        while i < fin {
+            if k < ms.len() && ms[k].0 == i {
+                texte.push_str(&ms[k].2.nouveau);
+                i = ms[k].1;
+                k += 1;
+            } else {
+                texte.push(l[i].c);
+                i += 1;
+            }
+        }
+        let texte = texte.trim_end().replace('\u{fffd}', "").to_string();
+        let mut rect = l[debut].bb;
+        for c in &l[debut..fin] {
+            rect = rect.union(c.bb);
+        }
+        // place disponible : jusqu'au prochain texte sur la même ligne de base, sinon la marge droite
+        let y = l[debut].origine[1];
+        let suivant = lignes
+            .iter()
+            .flatten()
+            .filter(|c| (c.origine[1] - y).abs() < c.taille * 0.4 && c.bb.x0 > rect.x1 + 0.5 && !c.c.is_whitespace())
+            .map(|c| c.bb.x0)
+            .fold(f32::MAX, f32::min);
+        let limite = if suivant < f32::MAX { suivant - 2.0 } else { largeur_page - 15.0 };
+        out.push(Reecriture {
+            rect,
+            origine: l[debut].origine,
+            texte,
+            largeur_dispo: (limite - l[debut].bb.x0).max(rect.x1 - rect.x0),
+            modele: ms[0].2,
+            n: ms.len(),
+        });
+    }
+    out
+}
+
 fn apply_file(src: &Path, dst: &Path, pages: &BTreeMap<u32, Vec<&Occurrence>>) -> Result<usize> {
     let mut doc = PdfDocument::open(src.to_str().unwrap())?;
     let mut count = 0;
     for (&pno, occs) in pages {
         let mut page = doc.load_pdf_page(pno as i32 - 1)?;
-        // 1) suppression réelle de l'ancien texte, sans toucher images ni traits
-        for o in occs {
-            page.add_redact_annotation(o.rect.to_rect())?;
+        let b = page.bounds()?;
+        let lignes = chars_de_page(&page.to_text_page(TextPageFlags::empty())?);
+        let plan = planifier(&lignes, occs, b.x1 - b.x0);
+        if plan.iter().map(|r| r.n).sum::<usize>() != occs.len() {
+            return Err(RectifError::Autre(format!("page {pno} : occurrence introuvable dans le texte d'origine")));
+        }
+        // 1) suppression réelle de l'ancien texte (segment complet), sans toucher images ni traits
+        for r in &plan {
+            page.add_redact_annotation(r.rect.to_rect())?;
         }
         page.apply_redactions_with_options(PdfRedactOptions {
             black_boxes: false,
@@ -516,27 +637,25 @@ fn apply_file(src: &Path, dst: &Path, pages: &BTreeMap<u32, Vec<&Occurrence>>) -
             line_art: PdfRedactLineArtMethod::None,
             ..PdfRedactOptions::mupdf_default()
         })?;
-        // 2) réécriture au même endroit
+        // 2) réécriture du segment, même police/taille/couleur ; réduction seulement si ça déborde
         let mut shape = Shape::new(&mut page)?;
-        for o in occs {
+        for r in &plan {
+            let o = r.modele;
             let alias = base14_for(&o.police, o.gras, false, false);
             let font = Font::new(base14_fullname(alias))?;
             let mut size = o.taille;
-            // si le nouveau texte est nettement plus long, on réduit légèrement la taille
-            let dispo = (o.rect.x1 - o.rect.x0) * 1.6;
-            while text_width(&font, &o.nouveau, size) > dispo && size > 5.0 {
-                size -= 0.25;
+            while text_width(&font, &r.texte, size) > r.largeur_dispo && size > o.taille * 0.7 {
+                size -= 0.1;
             }
             let c = o.couleur;
-            let rgb = [((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0];
             let opts = TextOptions {
                 fontsize: size,
                 fontname: alias.to_string(),
-                color: Some(PdfColor::rgb(rgb[0], rgb[1], rgb[2])),
+                color: Some(PdfColor::rgb(((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0)),
                 ..TextOptions::default()
             };
-            shape.insert_text(Point::new(o.origine[0], o.origine[1]), &o.nouveau, &opts)?;
-            count += 1;
+            shape.insert_text(Point::new(r.origine[0], r.origine[1]), &r.texte, &opts)?;
+            count += r.n;
         }
         shape.commit(&mut doc, true)?;
     }
@@ -567,6 +686,23 @@ fn verify(dst: &Path, pages: &BTreeMap<u32, Vec<&Occurrence>>) -> std::result::R
             }
             if pattern(&o.trouve).is_match(&s) && !pattern(&o.nouveau).is_match(&s) {
                 return Err(format!("page {} : « {} » toujours présent", pno, o.trouve));
+            }
+        }
+        // aucun caractère ne doit en chevaucher un autre autour des zones réécrites
+        let lignes = chars_de_page(&tp);
+        let tous: Vec<&Ch> = lignes.iter().flatten().filter(|c| !c.c.is_whitespace()).collect();
+        for o in occs {
+            let zone = BBox { x0: o.rect.x0 - 2.0, y0: o.rect.y0, x1: o.rect.x1 + o.taille * 20.0, y1: o.rect.y1 };
+            let proches: Vec<&&Ch> = tous.iter().filter(|c| c.bb.center_in(&zone)).collect();
+            for (i, a) in proches.iter().enumerate() {
+                for b in &proches[i + 1..] {
+                    let recouvrement = a.bb.x1.min(b.bb.x1) - a.bb.x0.max(b.bb.x0);
+                    let plus_etroit = (a.bb.x1 - a.bb.x0).min(b.bb.x1 - b.bb.x0).max(0.1);
+                    let meme_ligne = (a.origine[1] - b.origine[1]).abs() < a.taille * 0.4;
+                    if meme_ligne && recouvrement > plus_etroit * 0.4 {
+                        return Err(format!("page {} : texte superposé près de « {} » ({}/{})", pno, o.nouveau, a.c, b.c));
+                    }
+                }
             }
         }
     }
@@ -719,6 +855,51 @@ mod integration {
         assert_eq!(std::fs::read(out.join("sous/f2.pdf")).unwrap(), std::fs::read(src.join("sous/f2.pdf")).unwrap());
         // sortie = dossier des originaux : refus
         assert!(apply(&sel, &src, Some(&src)).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nouveau_nom_plus_long_ne_chevauche_pas_la_suite() {
+        let dir = std::env::temp_dir().join(format!("rectif-test3-{}", std::process::id()));
+        let (src, out) = (dir.join("in"), dir.join("out"));
+        std::fs::create_dir_all(&src).unwrap();
+        facture_test(&src.join("f1.pdf"));
+        // règle sur un seul mot, nouveau mot plus long : la suite de la ligne doit être décalée
+        let rules = vec![Rule { ancien: "SOLVAY".into(), nouveau: "SYENSQO".into() }];
+        let r = scan(&list_pdfs(&src), &rules, &[]);
+        assert_eq!(r.occurrences.len(), 2);
+        let rep = apply(&r.occurrences, &out, Some(&src)).unwrap();
+        assert_eq!(rep.nb_erreurs, 0, "{:?}", rep.lignes);
+        let txt: String = PdfDocument::open(out.join("f1.pdf").to_str().unwrap()).unwrap().load_page(0).unwrap()
+            .to_text_page(TextPageFlags::empty()).unwrap().to_text().unwrap();
+        assert!(txt.contains("SYENSQO FRANCE SA"), "{txt}");
+        assert!(txt.contains("Adr livr :") && txt.contains("SYENSQO France SA, Tavaux"), "{txt}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deux_occurrences_sur_la_meme_ligne() {
+        let dir = std::env::temp_dir().join(format!("rectif-test4-{}", std::process::id()));
+        let (src, out) = (dir.join("in"), dir.join("out"));
+        std::fs::create_dir_all(&src).unwrap();
+        let mut doc = PdfDocument::new();
+        let mut page = doc.new_page(Size::A4).unwrap();
+        {
+            let mut shape = Shape::new(&mut page).unwrap();
+            let o = TextOptions { fontsize: 9.0, ..TextOptions::default() };
+            shape.insert_text(Point::new(40.0, 180.0), "SOLVAY et SOLVAY Lyon", &o).unwrap();
+            shape.commit(&mut doc, true).unwrap();
+        }
+        doc.save(src.join("f.pdf").to_str().unwrap()).unwrap();
+        let rules = vec![Rule { ancien: "SOLVAY".into(), nouveau: "SYENSQO".into() }];
+        let r = scan(&list_pdfs(&src), &rules, &[]);
+        assert_eq!(r.occurrences.len(), 2);
+        // on n'en retient qu'une : l'autre doit rester intacte
+        let rep = apply(&r.occurrences[1..], &out, Some(&src)).unwrap();
+        assert_eq!(rep.nb_erreurs, 0, "{:?}", rep.lignes);
+        let txt: String = PdfDocument::open(out.join("f.pdf").to_str().unwrap()).unwrap().load_page(0).unwrap()
+            .to_text_page(TextPageFlags::empty()).unwrap().to_text().unwrap();
+        assert!(txt.contains("SOLVAY et SYENSQO Lyon"), "{txt}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
