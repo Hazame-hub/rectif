@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Dépendances système (MuPDF)
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype-dev clang
       - run: cargo test -p rectif-core
 
   bundle:
