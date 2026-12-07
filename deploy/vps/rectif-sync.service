@@ -1,0 +1,18 @@
+[Unit]
+Description=Rectif — synchronisation de la dernière release GitHub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=rectif
+Group=www-data
+Environment=RECTIF_ROOT=/var/www/rectif
+# Facultatif (dépôt privé ou limite d'API) : EnvironmentFile=/etc/rectif-sync.env avec GITHUB_TOKEN=...
+EnvironmentFile=-/etc/rectif-sync.env
+ExecStart=/usr/local/bin/rectif-sync.sh
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/www/rectif/releases /var/www/rectif
+ProtectHome=yes
+PrivateTmp=yes

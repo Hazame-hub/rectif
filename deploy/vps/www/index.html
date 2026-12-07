@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Télécharger Rectif</title>
+<meta name="description" content="Rectif — renommage de factures PDF en masse, pour Windows et macOS." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235e6ad2'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='700' font-size='17' fill='white' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E" />
+<style>
+  :root {
+    --bg: #08090a; --panel: #0f1011; --elev: #151618; --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.12);
+    --text: #f7f8f8; --t2: #b4b6bc; --t3: #8a8f98; --t4: #62666d; --brand: #5e6ad2; --brand2: #7c86e8; --green: #4cb782;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh; background: var(--bg); color: var(--text);
+    font: 14px/1.5 Inter, "SF Pro Text", -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased;
+    background-image: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(94,106,210,.22), transparent 70%);
+  }
+  a { color: inherit; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 72px 24px 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--t2); margin-bottom: 56px; }
+  .logo { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 14px;
+    background: linear-gradient(135deg, #6e79e8, #4a54c4); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 4px 16px rgba(94,106,210,.35); }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--t3); border: 1px solid var(--line2);
+    border-radius: 99px; padding: 3px 10px 3px 4px; background: rgba(255,255,255,.03); }
+  .eyebrow b { background: var(--brand); color: #fff; font-weight: 600; border-radius: 99px; padding: 1px 8px; font-size: 11.5px; }
+  h1 { font-size: clamp(34px, 6vw, 52px); line-height: 1.05; letter-spacing: -.035em; margin: 22px 0 14px; font-weight: 650;
+    background: linear-gradient(180deg, #fff 30%, rgba(255,255,255,.62)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { color: var(--t3); font-size: 16.5px; max-width: 540px; margin: 0 0 36px; }
+
+  .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; height: 46px; padding: 0 20px; border-radius: 9px; text-decoration: none;
+    font-weight: 600; font-size: 14.5px; border: 1px solid var(--line2); background: var(--elev); color: var(--t2); transition: .15s; cursor: pointer; }
+  .btn:hover { color: var(--text); background: #1b1c1f; }
+  .btn.primary { background: #f7f8f8; color: #08090a; border-color: transparent; box-shadow: 0 8px 30px rgba(255,255,255,.08); }
+  .btn.primary:hover { background: #fff; transform: translateY(-1px); }
+  .btn.disabled { opacity: .45; pointer-events: none; }
+  .btn svg { flex: none; }
+  .meta { color: var(--t4); font-size: 12.5px; }
+  .meta span + span::before { content: "·"; margin: 0 7px; }
+
+  .card { margin-top: 48px; border: 1px solid var(--line); border-radius: 12px; background: rgba(15,16,17,.7); overflow: hidden; }
+  .card h2 { margin: 0; padding: 14px 18px; font-size: 13px; font-weight: 500; color: var(--t3); border-bottom: 1px solid var(--line); }
+  .row { display: grid; grid-template-columns: 28px 1fr auto auto; align-items: center; gap: 12px; padding: 13px 18px; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: none; }
+  .row.reco { background: rgba(94,106,210,.07); }
+  .row .ic { color: var(--t3); display: grid; place-items: center; }
+  .row .name { font-weight: 500; }
+  .row .name small { display: block; color: var(--t4); font-weight: 400; font-size: 12px; }
+  .row .sz { color: var(--t4); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .pill { font-size: 11px; font-weight: 600; color: #c7cbff; background: rgba(94,106,210,.22); border-radius: 99px; padding: 1px 8px; margin-left: 8px; }
+  .dl { height: 30px; padding: 0 12px; font-size: 12.5px; border-radius: 7px; }
+  .copy { border: none; background: none; color: var(--t4); font: 11px/1 "SF Mono", Menlo, Consolas, monospace; cursor: pointer; padding: 4px 0 0; text-align: left; }
+  .copy:hover { color: var(--t2); }
+
+  .help { margin-top: 28px; display: grid; gap: 10px; }
+  details { border: 1px solid var(--line); border-radius: 10px; background: rgba(15,16,17,.5); }
+  summary { padding: 12px 16px; cursor: pointer; color: var(--t2); font-weight: 500; list-style: none; display: flex; align-items: center; gap: 10px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "›"; color: var(--t4); transition: transform .15s; display: inline-block; }
+  details[open] summary::before { transform: rotate(90deg); }
+  details .body { padding: 0 16px 14px 34px; color: var(--t3); font-size: 13.5px; }
+  details ol { margin: 0; padding-left: 18px; }
+  code { font: 12.5px "SF Mono", Menlo, Consolas, monospace; background: rgba(255,255,255,.06); border: 1px solid var(--line); padding: 1px 6px; border-radius: 5px; color: var(--t2); }
+
+  .notice { margin-top: 18px; padding: 12px 14px; border-radius: 9px; border: 1px solid rgba(242,201,76,.25); background: rgba(242,201,76,.06); color: #e8d48a; font-size: 13px; display: none; }
+  footer { margin-top: 56px; color: var(--t4); font-size: 12.5px; display: flex; gap: 16px; flex-wrap: wrap; }
+  footer a { color: var(--t3); text-decoration: none; } footer a:hover { color: var(--text); }
+  @media (max-width: 560px) {
+    .wrap { padding-top: 40px; }
+    .row { grid-template-columns: 22px 1fr auto; padding: 12px 14px; }
+    .row .sz { display: none; }
+    .brand { margin-bottom: 36px; }
+  }
+  .skeleton { color: transparent !important; background: rgba(255,255,255,.06); border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><span class="logo">R</span> Rectif</div>
+
+  <span class="eyebrow"><b id="ver">…</b><span id="date">Chargement de la dernière version</span></span>
+  <h1>Renommez des milliers de factures en quelques minutes.</h1>
+  <p class="lead">Rectif remplace un nom de client dans vos factures PDF en conservant la mise en page à l'identique. Vous choisissez les zones, il fait le reste.</p>
+
+  <div class="cta">
+    <a id="main" class="btn primary disabled" href="#">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10"/></svg>
+      <span id="mainLabel">Télécharger</span>
+    </a>
+    <div class="meta" id="mainMeta"></div>
+  </div>
+  <div class="notice" id="notice"></div>
+
+  <div class="card">
+    <h2>Toutes les plateformes</h2>
+    <div id="rows"></div>
+  </div>
+
+  <div class="help">
+    <details id="help-windows">
+      <summary>Premier lancement sur Windows</summary>
+      <div class="body"><ol>
+        <li>Ouvrez <code>Rectif-Setup.exe</code>.</li>
+        <li>Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur <b>Informations complémentaires</b> puis <b>Exécuter quand même</b>.</li>
+        <li>L'application n'est pas encore signée : cet avertissement est normal.</li>
+      </ol></div>
+    </details>
+    <details id="help-mac">
+      <summary>Premier lancement sur macOS</summary>
+      <div class="body"><ol>
+        <li>Ouvrez le <code>.dmg</code> et glissez Rectif dans <b>Applications</b>.</li>
+        <li>Faites <b>clic droit → Ouvrir</b> sur Rectif, puis confirmez.</li>
+        <li>Si macOS indique que l'app est « endommagée », lancez dans le Terminal : <code>xattr -cr /Applications/Rectif.app</code></li>
+      </ol></div>
+    </details>
+    <details>
+      <summary>Quelle version Mac choisir ?</summary>
+      <div class="body">Menu  → <b>À propos de ce Mac</b>. Si la ligne « Puce » indique <b>Apple M1, M2, M3, M4…</b>, prenez <b>Apple Silicon</b>. Si elle indique « Processeur Intel », prenez <b>Intel</b>.</div>
+    </details>
+    <details>
+      <summary>Vérifier l'intégrité du fichier</summary>
+      <div class="body">Chaque fichier a une empreinte SHA-256 (cliquez dessus pour la copier). Windows : <code>certutil -hashfile Rectif-Setup.exe SHA256</code> · macOS : <code>shasum -a 256 Rectif-Apple-Silicon.dmg</code>. Liste complète : <a href="/dl/SHA256SUMS">SHA256SUMS</a>.</div>
+    </details>
+  </div>
+
+  <footer>
+    <span id="foot-ver"></span>
+    <a href="https://github.com/Hazame-hub/rectif" rel="noopener">Code source</a>
+    <a id="notes" href="https://github.com/Hazame-hub/rectif/releases" rel="noopener">Notes de version</a>
+  </footer>
+</div>
+
+<script>
+(async () => {
+  const ICON = {
+    win: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3.2 6.8 2.5v5H1.5zM7.6 2.4 14.5 1.5v6H7.6zM1.5 8.3h5.3v5L1.5 12.6zM7.6 8.3h6.9v6.2l-6.9-.9z"/></svg>',
+    mac: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M11.2 8.5c0-1.6 1.3-2.3 1.3-2.4-.7-1-1.8-1.2-2.2-1.2-.9-.1-1.8.6-2.3.6s-1.2-.5-2-.5C4.9 5 3.8 5.7 3.3 6.8c-1.1 1.9-.3 4.7.8 6.2.5.7 1.1 1.6 1.9 1.5.8 0 1.1-.5 2-.5s1.2.5 2 .5c.8 0 1.3-.8 1.8-1.5.6-.8.8-1.6.8-1.7 0 0-1.4-.6-1.4-2.3zM9.8 3.9c.4-.5.7-1.2.6-1.9-.6 0-1.4.4-1.8.9-.4.4-.7 1.1-.6 1.8.7.1 1.4-.3 1.8-.8z"/></svg>',
+  };
+  const PLAT = [
+    { key: 'windows',     os: 'win', label: 'Windows',               sub: 'Windows 10 et 11 · installeur .exe', icon: 'win' },
+    { key: 'mac_arm',     os: 'mac', arch: 'arm', label: 'macOS — Apple Silicon', sub: 'Puces M1, M2, M3, M4… · .dmg', icon: 'mac' },
+    { key: 'mac_intel',   os: 'mac', arch: 'x86', label: 'macOS — Intel',          sub: 'Mac à processeur Intel · .dmg', icon: 'mac' },
+    { key: 'windows_msi', os: 'win', label: 'Windows (MSI)',          sub: 'Pour un déploiement géré par la DSI', icon: 'win' },
+  ];
+  const $ = (id) => document.getElementById(id);
+  const mo = (b) => b ? (b / 1048576).toFixed(1).replace('.', ',') + ' Mo' : '';
+
+  // ---- détection du système et de l'architecture
+  async function detect() {
+    const ua = navigator.userAgent;
+    const mobile = /Android|iPhone|iPad|iPod/i.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua)) // iPad se présente comme un Mac;
+    if (mobile) return { os: 'mobile' };
+    if (/Windows/i.test(ua)) return { os: 'win' };
+    if (/Macintosh|Mac OS X/i.test(ua)) {
+      let arch = null, sure = false;
+      try { // Chrome / Edge : architecture réelle
+        const h = await navigator.userAgentData?.getHighEntropyValues?.(['architecture']);
+        if (h?.architecture) { arch = h.architecture === 'arm' ? 'arm' : 'x86'; sure = true; }
+      } catch {}
+      if (!arch) { // Safari / Firefox : indice via le GPU
+        try {
+          const gl = document.createElement('canvas').getContext('webgl');
+          const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+          const r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
+          if (/Apple M\d|Apple GPU/i.test(r)) { arch = 'arm'; sure = /Apple M\d/i.test(r); }
+          else if (/Intel|AMD|Radeon|NVIDIA/i.test(r)) { arch = 'x86'; sure = true; }
+        } catch {}
+      }
+      return { os: 'mac', arch: arch || 'arm', sure };
+    }
+    if (/Linux|X11|CrOS/i.test(ua)) return { os: 'linux' };
+    return { os: 'unknown' };
+  }
+
+  const [env, manifest] = await Promise.all([
+    detect(),
+    fetch('/dl/manifest.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null),
+  ]);
+
+  if (!manifest) {
+    $('ver').textContent = '—';
+    $('date').textContent = 'Aucune version publiée pour le moment';
+    $('mainLabel').textContent = 'Bientôt disponible';
+    $('rows').innerHTML = '<div class="row"><span></span><span class="name" style="color:var(--t4)">Les installeurs apparaîtront ici dès la première release.</span></div>';
+    return;
+  }
+
+  const f = manifest.files || {};
+  $('ver').textContent = manifest.version;
+  const d = manifest.published_at ? new Date(manifest.published_at) : null;
+  $('date').textContent = d ? 'Publiée le ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Dernière version';
+  $('foot-ver').textContent = 'Rectif ' + manifest.version;
+  if (manifest.release_url) $('notes').href = manifest.release_url;
+
+  // ---- choix de la version recommandée
+  let reco = null;
+  if (env.os === 'win') reco = 'windows';
+  if (env.os === 'mac') reco = env.arch === 'x86' ? 'mac_intel' : 'mac_arm';
+  if (reco && !f[reco]) reco = null;
+
+  const main = $('main');
+  if (reco) {
+    const p = PLAT.find(x => x.key === reco);
+    main.href = f[reco].url;
+    main.classList.remove('disabled');
+    main.setAttribute('download', '');
+    $('mainLabel').textContent = 'Télécharger pour ' + p.label.replace('macOS — ', 'Mac ');
+    $('mainMeta').innerHTML = `<span>${f[reco].name}</span><span>${mo(f[reco].size)}</span>`;
+    $(env.os === 'win' ? 'help-windows' : 'help-mac').open = true;
+    if (env.os === 'mac' && !env.sure) {
+      const other = reco === 'mac_arm' ? 'mac_intel' : 'mac_arm';
+      if (f[other]) {
+        $('notice').style.display = 'block';
+        $('notice').innerHTML = `Votre navigateur ne permet pas de savoir si votre Mac est Apple Silicon ou Intel. Nous proposons <b>${reco === 'mac_arm' ? 'Apple Silicon' : 'Intel'}</b>. Mac ${reco === 'mac_arm' ? 'Intel' : 'Apple Silicon'} ? <a href="${f[other].url}" download>Prenez plutôt cette version</a>.`;
+      }
+    }
+  } else {
+    $('mainLabel').textContent = env.os === 'mobile' ? 'Disponible sur ordinateur' : 'Choisissez votre version ci-dessous';
+    main.removeAttribute('href');
+    $('notice').style.display = 'block';
+    $('notice').textContent = env.os === 'mobile'
+      ? "Rectif est une application pour Windows et macOS. Ouvrez cette page depuis votre ordinateur."
+      : env.os === 'linux' ? "Rectif n'existe pas encore pour Linux. Versions disponibles : Windows et macOS."
+      : "Système non reconnu : choisissez la version qui correspond à votre ordinateur.";
+    if (env.os === 'mobile') {
+      main.classList.remove('disabled');
+      main.querySelector('span').textContent = 'Copier le lien de cette page';
+      main.onclick = (e) => { e.preventDefault(); navigator.clipboard?.writeText(location.href); main.querySelector('span').textContent = 'Lien copié'; };
+    }
+  }
+
+  // ---- tableau de toutes les versions
+  $('rows').innerHTML = PLAT.filter(p => f[p.key]).map(p => {
+    const x = f[p.key];
+    return `<div class="row${p.key === reco ? ' reco' : ''}">
+      <span class="ic">${ICON[p.icon]}</span>
+      <span class="name">${p.label}${p.key === reco ? '<span class="pill">Recommandé</span>' : ''}
+        <small>${p.sub}</small>
+        <button class="copy" title="Copier l'empreinte SHA-256" data-sha="${x.sha256}">sha256 ${x.sha256.slice(0, 16)}…</button></span>
+      <span class="sz">${mo(x.size)}</span>
+      <a class="btn dl" href="${x.url}" download>Télécharger</a>
+    </div>`;
+  }).join('');
+  document.querySelectorAll('.copy').forEach(b => b.onclick = () => {
+    navigator.clipboard?.writeText(b.dataset.sha);
+    const t = b.textContent; b.textContent = 'empreinte copiée'; setTimeout(() => b.textContent = t, 1200);
+  });
+})();
+</script>
+</body>
+</html>
