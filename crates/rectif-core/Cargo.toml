@@ -6,7 +6,7 @@ license.workspace = true
 description = "Remplacement en masse de texte dans des factures PDF, en conservant la mise en page"
 
 [dependencies]
-mupdf = "0.8"
+mupdf = { version = "0.8", default-features = false, features = ["base14-fonts"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
