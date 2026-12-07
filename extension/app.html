@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Rectif Envoi</title>
+<link rel="icon" href="icons/48.png" />
+<link rel="stylesheet" href="app.css" />
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="logo">R</span>
+    <div>
+      <h1>Rectif Envoi</h1>
+      <p class="muted">Chaque facture part dans son propre e-mail, depuis votre Outlook sur le web.</p>
+    </div>
+  </header>
+
+  <!-- 1. Outlook -->
+  <section class="card">
+    <h2><span class="num">1</span> Outlook</h2>
+    <div class="row">
+      <span id="owaStatus" class="pill">Vérification…</span>
+      <span class="spacer"></span>
+      <button id="openOwa" class="btn">Ouvrir Outlook</button>
+      <button id="diagnose" class="btn ghost" title="Ouvre un message vide, vérifie que tout est trouvé, puis le supprime. Rien n'est envoyé.">Vérifier</button>
+    </div>
+    <div id="diagReport" class="diag hidden"></div>
+  </section>
+
+  <!-- 2. Factures -->
+  <section class="card">
+    <h2><span class="num">2</span> Factures</h2>
+    <div class="row">
+      <label class="btn primary">
+        Choisir le dossier des factures
+        <input id="folder" type="file" webkitdirectory multiple hidden />
+      </label>
+      <label class="btn">
+        ou des fichiers
+        <input id="files" type="file" accept=".pdf,application/pdf" multiple hidden />
+      </label>
+    </div>
+    <p id="filesInfo" class="muted">Aucune facture choisie.</p>
+  </section>
+
+  <!-- 3. Message -->
+  <section class="card">
+    <h2><span class="num">3</span> Message</h2>
+    <label class="field">
+      <span>Destinataire</span>
+      <input id="to" type="email" placeholder="adresse@client.com" spellcheck="false" />
+    </label>
+    <label class="field">
+      <span>Objet <small>{nom} = nom de la facture sans « .pdf »</small></span>
+      <input id="subject" type="text" value="{nom}" spellcheck="false" />
+    </label>
+    <label class="field">
+      <span>Texte du message <small>facultatif — laissez vide pour n'envoyer que la pièce jointe</small></span>
+      <textarea id="body" rows="3" placeholder="(vide)"></textarea>
+    </label>
+    <label class="field small">
+      <span>Pause entre deux e-mails (secondes)</span>
+      <input id="delay" type="number" min="3" max="120" value="6" />
+    </label>
+    <p id="preview" class="muted"></p>
+  </section>
+
+  <!-- 4. Envoi -->
+  <section class="card">
+    <h2><span class="num">4</span> Envoi</h2>
+    <div class="row">
+      <label class="field inline">
+        <span>Test vers</span>
+        <input id="testTo" type="email" placeholder="votre adresse" spellcheck="false" />
+      </label>
+      <button id="test" class="btn">Envoyer un test (3 premières factures)</button>
+    </div>
+    <div class="row">
+      <button id="send" class="btn accent">Envoyer toutes les factures</button>
+      <button id="stop" class="btn ghost hidden">Arrêter</button>
+      <span class="spacer"></span>
+      <span id="counts" class="muted"></span>
+    </div>
+    <div class="bar"><div id="bar"></div></div>
+    <p id="status" class="muted"></p>
+  </section>
+
+  <!-- 5. Journal -->
+  <section class="card">
+    <h2><span class="num">5</span> Journal <small class="muted">les factures déjà envoyées ne repartent jamais</small></h2>
+    <div class="row">
+      <button id="export" class="btn">Télécharger le journal (CSV)</button>
+      <span class="spacer"></span>
+      <button id="resetJournal" class="btn ghost danger">Effacer le journal…</button>
+    </div>
+    <table>
+      <thead><tr><th>Facture</th><th>Destinataire</th><th>Statut</th><th>Heure</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+  </section>
+</div>
+
+<div id="modal" class="modal hidden">
+  <div class="dialog">
+    <h3>Confirmer l'envoi</h3>
+    <p id="modalText"></p>
+    <p>Tapez <b>ENVOYER</b> pour confirmer :</p>
+    <input id="modalInput" type="text" autocomplete="off" spellcheck="false" />
+    <div class="row end">
+      <button id="modalCancel" class="btn ghost">Annuler</button>
+      <button id="modalOk" class="btn accent" disabled>Envoyer</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
