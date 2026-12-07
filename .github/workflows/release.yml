@@ -55,7 +55,8 @@ jobs:
           args: ${{ matrix.args }}
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: "Rectif ${{ github.ref_name }}"
-          releaseDraft: true
+          releaseDraft: false
+          releaseBody: "Installeurs Windows (.exe, .msi) et macOS (.dmg Apple Silicon et Intel). Applications non signées : voir le README pour le premier lancement."
       # Artefacts téléchargeables même sans tag (lancement manuel)
       - uses: actions/upload-artifact@v4
         with:
