@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Rectif Envoi",
   "short_name": "Rectif Envoi",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Envoie chaque facture PDF d'un dossier dans un e-mail séparé, depuis Outlook sur le web.",
   "permissions": ["storage", "tabs", "scripting"],
   "host_permissions": [

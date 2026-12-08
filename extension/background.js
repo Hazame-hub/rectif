@@ -9,3 +9,12 @@ chrome.action.onClicked.addListener(async () => {
     await chrome.tabs.create({ url });
   }
 });
+
+// Minuterie fiable pour l'onglet Outlook : un onglet en arrière-plan voit ses propres minuteries
+// ralenties par le navigateur (jusqu'à une par minute), pas le service de l'extension.
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg?.type === "rectif:sleep") {
+    setTimeout(() => reply(true), Math.min(Math.max(0, msg.ms | 0), 60000));
+    return true;
+  }
+});

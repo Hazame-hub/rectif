@@ -35,7 +35,7 @@ async function getJournal() {
 const keyOf = (to, file) => `${to.trim().toLowerCase()}|${file.name}|${file.size}`;
 async function sentKeys() {
   const j = await getJournal();
-  return new Set(j.filter((e) => e.status === "envoye").map((e) => e.key));
+  return new Set(j.filter((e) => e.status === "envoye" || e.status === "a_verifier").map((e) => e.key));
 }
 async function addJournal(entry) {
   const j = await getJournal();
@@ -46,8 +46,8 @@ async function addJournal(entry) {
 async function renderLog() {
   const j = await getJournal();
   const rows = j.slice(-200).reverse().map((e) => {
-    const cls = e.status === "envoye" ? "ok" : e.status === "test" ? "test" : "bad";
-    const label = e.status === "envoye" ? "Envoyé" : e.status === "test" ? "Test" : `Erreur — ${e.error || ""}`;
+    const cls = e.status === "envoye" ? "ok" : e.status === "test" || e.status === "a_verifier" ? "test" : "bad";
+    const label = e.status === "envoye" ? "Envoyé" : e.status === "test" ? "Test" : e.status === "a_verifier" ? `À vérifier dans « Éléments envoyés » — ${e.error || ""}` : `Erreur — ${e.error || ""}`;
     return `<tr><td>${esc(e.file)}</td><td>${esc(e.to)}</td><td class="${cls}">${esc(label)}</td><td>${new Date(e.date).toLocaleString("fr-FR")}</td></tr>`;
   });
   $("log").innerHTML = rows.join("") || `<tr><td colspan="4" class="muted">Rien pour l'instant.</td></tr>`;
@@ -223,12 +223,15 @@ async function start(isTest) {
     const job = await prepare(isTest);
     if (!isTest && !(await confirmSend(job))) return;
     state.job = job;
+    job.next = 0;
+    job.lastActivity = Date.now();
+    job.autoResumes = 0;
     setRunning(true);
     $("status").textContent = isTest ? `Test : 3 e-mails vers ${job.to}…` : "Envoi en cours dans l'onglet Outlook…";
     $("bar").style.width = "0";
     await chrome.tabs.sendMessage(job.tabId, {
       type: "rectif:start",
-      job: { jobId: job.jobId, count: job.items.length, delayMs: job.delayMs },
+      job: { jobId: job.jobId, count: job.items.length, delayMs: job.delayMs, start: 0 },
     });
     await chrome.tabs.update(job.tabId, { active: true });
   } catch (e) {
@@ -248,11 +251,26 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (msg.type === "rectif:getItem") reply({ error: "aucun envoi en cours" });
     return;
   }
+  job.lastActivity = Date.now();
+  if (msg.type === "rectif:paused") {
+    job.paused = true;
+    $("status").textContent = "⏸ En pause : l'onglet Outlook est caché. Revenez dessus, l'envoi reprend tout seul.";
+    return;
+  }
+  if (msg.type === "rectif:resumed") {
+    job.paused = false;
+    $("status").textContent = `Envoi repris — ${job.ok} envoyé(s), ${job.ko} erreur(s)`;
+    return;
+  }
+  if (msg.type === "rectif:sending") {
+    job.pendingSend = msg.index;
+    return;
+  }
   if (msg.type === "rectif:getItem") {
     const f = job.items[msg.index];
     if (!f) return reply({ error: "fin" });
     f.arrayBuffer().then((buf) =>
-      reply({ name: f.name, to: job.to, subject: fill(job.subject, f), body: job.body ? fill(job.body, f) : "", base64: toBase64(buf) }),
+      reply({ index: msg.index, name: f.name, to: job.to, subject: fill(job.subject, f), body: job.body ? fill(job.body, f) : "", base64: toBase64(buf) }),
     );
     return true; // réponse asynchrone
   }
@@ -260,6 +278,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     const f = job.items[msg.index];
     if (msg.ok) job.ok++;
     else job.ko++;
+    job.next = msg.index + 1;
+    job.pendingSend = null;
     addJournal({
       date: new Date().toISOString(),
       key: keyOf(job.to, f),
@@ -267,23 +287,64 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       size: f.size,
       to: job.to,
       subject: fill(job.subject, f),
-      status: msg.ok ? (job.isTest ? "test" : "envoye") : "erreur",
+      status: msg.ok ? (job.isTest ? "test" : "envoye") : msg.maybeSent && !job.isTest ? "a_verifier" : "erreur",
       error: msg.error || "",
       how: msg.how || "",
     });
     $("bar").style.width = `${Math.round((100 * (msg.index + 1)) / job.items.length)}%`;
-    $("status").textContent = `${msg.index + 1} / ${job.items.length} — ${job.ok} envoyé(s), ${job.ko} erreur(s)`;
+    $("status").textContent = `${msg.index + 1} / ${job.items.length} — ${job.ok} envoyé(s), ${job.ko} erreur(s). Gardez l'onglet Outlook affiché.`;
     reply({ ok: true });
   }
   if (msg.type === "rectif:finished") {
     setRunning(false);
     const what = msg.paused ? "Envoi mis en pause après 3 erreurs de suite" : msg.stopped ? "Envoi arrêté" : job.isTest ? "Test terminé : vérifiez votre boîte de réception" : "Envoi terminé";
-    $("status").textContent = `${what} — ${msg.ok} envoyé(s), ${msg.ko} erreur(s).${msg.ko ? " Relancez « Envoyer toutes les factures » : seules celles qui restent partiront." : ""}`;
+    $("status").textContent = `${what} — ${job.ok} envoyé(s), ${job.ko} erreur(s).${msg.ko ? " Relancez « Envoyer toutes les factures » : seules celles qui restent partiront." : ""}`;
     state.job = null;
     renderCounts();
     reply({ ok: true });
   }
 });
+
+// ------------------------------------------------------------------ reprise automatique
+// Si Outlook se recharge (mise à jour, session) pendant l'envoi, le script de l'onglet disparaît :
+// on le réinjecte et on reprend à la facture suivante. Le journal empêche tout doublon.
+async function watchdog() {
+  const job = state.job;
+  if (!job || job.paused || Date.now() - job.lastActivity < 120000) return;
+  const tab = await findOwaTab();
+  if (!tab) {
+    $("status").textContent = "⚠ L'onglet Outlook a été fermé : rouvrez Outlook, l'envoi reprendra tout seul.";
+    return;
+  }
+  const r = await ping(tab.id);
+  if (r?.running && r.jobId === job.jobId) {
+    job.lastActivity = Date.now(); // il travaille (Outlook lent) : on attend encore
+    return;
+  }
+  if (!r?.ready) return; // Outlook en cours de chargement
+  if (job.autoResumes >= 5) {
+    setRunning(false);
+    $("status").textContent = `⚠ L'envoi s'est interrompu plusieurs fois. ${job.ok} envoyé(s). Relancez « Envoyer toutes les factures » : seules celles qui restent partiront.`;
+    state.job = null;
+    return;
+  }
+  job.autoResumes++;
+  job.tabId = tab.id;
+  if (job.pendingSend === job.next) {
+    // « Envoyer » avait été cliqué juste avant l'interruption : on ne le refait pas, on le signale
+    const f = job.items[job.next];
+    await addJournal({ date: new Date().toISOString(), key: keyOf(job.to, f), file: f.name, size: f.size, to: job.to, subject: fill(job.subject, f), status: job.isTest ? "erreur" : "a_verifier", error: "Outlook s'est rechargé juste après « Envoyer »" });
+    job.next++;
+    job.pendingSend = null;
+  }
+  job.lastActivity = Date.now();
+  $("status").textContent = `Outlook s'est rechargé : reprise automatique à la facture ${job.next + 1}…`;
+  await chrome.tabs.sendMessage(tab.id, {
+    type: "rectif:start",
+    job: { jobId: job.jobId, count: job.items.length, delayMs: job.delayMs, start: job.next },
+  }).catch(() => {});
+}
+setInterval(watchdog, 15000);
 
 // ------------------------------------------------------------------ export / remise à zéro du journal
 async function exportCsv() {

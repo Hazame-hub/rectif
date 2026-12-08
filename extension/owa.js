@@ -6,7 +6,45 @@
   window.__rectifOwaLoaded = true;
 
   const S = RECTIF_OWA; // selectors.js
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const localSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Pause pilotée par le service de l'extension (non ralenti), avec repli sur une minuterie locale.
+  async function sleep(ms) {
+    if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+      try {
+        await chrome.runtime.sendMessage({ type: "rectif:sleep", ms });
+        return;
+      } catch (_) {}
+    }
+    await localSleep(ms);
+  }
+  // Outlook ne se met plus à jour correctement quand son onglet est caché : on attend qu'il revienne.
+  let pausedForHidden = false;
+  // data-rectif-force-hidden : simule un onglet caché (tests automatiques uniquement)
+  const isHidden = () => document.hidden || document.documentElement.dataset.rectifForceHidden === "1";
+  async function waitVisible() {
+    if (!isHidden()) return false;
+    pausedForHidden = true;
+    notify({ type: "rectif:paused" });
+    showPanel("En pause : l'onglet Outlook est caché", "Revenez sur cet onglet : l'envoi reprend tout seul.");
+    await new Promise((resolve) => {
+      const h = () => {
+        if (!isHidden()) {
+          document.removeEventListener("visibilitychange", h);
+          resolve();
+        }
+      };
+      document.addEventListener("visibilitychange", h);
+    });
+    pausedForHidden = false;
+    notify({ type: "rectif:resumed" });
+    await localSleep(1500); // laisser Outlook se redessiner
+    return true;
+  }
+  let currentJobId = null;
+  function notify(msg) {
+    if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage || !currentJobId) return;
+    chrome.runtime.sendMessage({ ...msg, jobId: currentJobId }).catch(() => {});
+  }
   let stopRequested = false;
   let running = false;
 
@@ -37,8 +75,9 @@
     return null;
   }
   async function waitFor(spec, timeout = 15000, root = document) {
-    const t0 = Date.now();
+    let t0 = Date.now();
     while (Date.now() - t0 < timeout) {
+      if (await waitVisible()) t0 = Date.now();
       const el = find(spec, root);
       if (el) return el;
       await sleep(250);
@@ -46,8 +85,9 @@
     return null;
   }
   async function waitGone(el, timeout) {
-    const t0 = Date.now();
+    let t0 = Date.now();
     while (Date.now() - t0 < timeout) {
+      if (await waitVisible()) t0 = Date.now();
       if (!visible(el)) return true;
       await sleep(300);
     }
@@ -116,8 +156,9 @@
   }
   const attachmentShown = (name) => attachmentCount(name) > 0;
   async function waitAttachment(name, timeout) {
-    const t0 = Date.now();
+    let t0 = Date.now();
     while (Date.now() - t0 < timeout) {
+      if (await waitVisible()) t0 = Date.now();
       if (attachmentShown(name)) return true;
       await sleep(400);
     }
@@ -159,9 +200,10 @@
   }
   async function waitUploads(timeout = 60000) {
     // Outlook affiche une barre de progression tant que la pièce jointe se charge
-    const t0 = Date.now();
+    let t0 = Date.now();
     await sleep(800);
     while (Date.now() - t0 < timeout) {
+      if (await waitVisible()) t0 = Date.now();
       const busy = [...document.querySelectorAll('[role="progressbar"]')].some(visible);
       if (!busy) return true;
       await sleep(500);
@@ -184,18 +226,30 @@
     return await waitGone(subject, 8000);
   }
 
+  // Ce qu'Outlook affiche (fenêtre, alerte, bandeau) : joint au message d'erreur pour comprendre.
+  function outlookSays() {
+    const texts = new Set();
+    document.querySelectorAll('[role="dialog"],[role="alertdialog"],[role="alert"],[role="status"]').forEach((el) => {
+      if (!visible(el) || el.closest("#rectif-panel")) return;
+      const t = (el.innerText || "").trim().replace(/\s+/g, " ");
+      if (t && t.length > 3) texts.add(t.slice(0, 160));
+    });
+    return [...texts].slice(0, 3).join(" / ");
+  }
+
   // ------------------------------------------------------------------ un e-mail
   async function sendOne(item, dryRun = false) {
     let step = "ouverture du nouveau message";
     let opened = false;
+    let clicked = false; // « Envoyer » cliqué : l'e-mail a pu partir, ne jamais le refaire automatiquement
     try {
       if (find(S.subject)) throw new Error("un message est déjà en cours de rédaction dans Outlook : envoyez-le ou supprimez-le, puis relancez");
-      const nm = await waitFor(S.newMail, 10000);
+      const nm = await waitFor(S.newMail, 20000);
       if (!nm) throw new Error("bouton « Nouveau message » introuvable — Outlook est-il bien ouvert sur la boîte de réception ?");
       click(nm);
 
       step = "champ Objet";
-      const subject = await waitFor(S.subject, 15000);
+      const subject = await waitFor(S.subject, 30000);
       if (!subject) throw new Error("le formulaire du nouveau message ne s'est pas ouvert");
       opened = true;
 
@@ -239,7 +293,9 @@
         const gone = await discardDraft();
         return { ok: ready && gone, how, dryRun: true, error: ready ? (gone ? "" : "brouillon de répétition à supprimer à la main") : "le bouton « Envoyer » n'est pas activé (destinataire non reconnu ?)" };
       }
+      notify({ type: "rectif:sending", index: item.index });
       click(send);
+      clicked = true;
       // fenêtre de confirmation éventuelle
       await sleep(1200);
       const dlg = [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')].find(visible);
@@ -247,13 +303,15 @@
         const ok = find(S.confirmSend, dlg);
         if (ok) click(ok);
       }
-      if (!(await waitGone(subject, 30000))) throw new Error("le message ne s'est pas fermé après « Envoyer » (adresse invalide ou fenêtre d'avertissement ?)");
+      if (!(await waitGone(subject, 45000))) throw new Error("le message ne s'est pas fermé après « Envoyer » (adresse invalide ou fenêtre d'avertissement ?)");
       return { ok: true, how };
     } catch (e) {
       // brouillon raté : on le supprime pour que le suivant puisse partir (il n'a pas été envoyé)
       let note = "";
-      if (opened && find(S.subject)) note = (await discardDraft()) ? " (brouillon supprimé)" : " (brouillon à supprimer à la main)";
-      return { ok: false, error: `${step} : ${e.message}${note}` };
+      const said = outlookSays();
+      if (said) note += ` | Outlook affiche : « ${said} »`;
+      if (opened && find(S.subject)) note += (await discardDraft()) ? " (brouillon supprimé)" : " (brouillon à supprimer à la main)";
+      return { ok: false, maybeSent: clicked, error: `${step} : ${e.message}${note}` };
     }
   }
 
@@ -326,22 +384,32 @@
   async function run(job) {
     running = true;
     stopRequested = false;
+    currentJobId = job.jobId;
     let ok = 0, ko = 0, errorsInRow = 0;
-    for (let i = 0; i < job.count; i++) {
+    const start = job.start || 0;
+    for (let i = start; i < job.count; i++) {
       if (stopRequested) break;
+      await waitVisible();
       const item = await chrome.runtime.sendMessage({ type: "rectif:getItem", jobId: job.jobId, index: i }).catch(() => null);
       if (!item || item.error) {
-        showPanel("Envoi interrompu", "La page Rectif Envoi a été fermée.", true);
+        showPanel("Envoi interrompu", "La page Rectif Envoi a été fermée ou rechargée.", true);
         break;
       }
       showPanel(`${i + 1} / ${job.count} — ${item.name}`, `${ok} envoyé(s), ${ko} erreur(s)`);
       setBar(i / job.count);
-      const res = await sendOne(item);
+      let res = await sendOne(item);
+      // nouvel essai unique, seulement si l'e-mail n'est certainement pas parti
+      if (!res.ok && !res.maybeSent && !stopRequested) {
+        showPanel(`${i + 1} / ${job.count} — ${item.name}`, "Nouvel essai dans 15 secondes…");
+        await sleep(15000);
+        const second = await sendOne(item);
+        res = second.ok ? { ...second, retried: true } : { ...second, error: `${second.error} (après un nouvel essai)` };
+      }
       if (res.ok) ok++, (errorsInRow = 0);
       else ko++, errorsInRow++;
       await chrome.runtime.sendMessage({ type: "rectif:result", jobId: job.jobId, index: i, ...res }).catch(() => {});
       if (errorsInRow >= 3) {
-        showPanel("Envoi mis en pause", "3 erreurs de suite : vérifiez Outlook, puis relancez depuis la page Rectif Envoi.", true);
+        showPanel("Envoi mis en pause", "3 factures de suite en erreur : vérifiez Outlook, puis relancez depuis la page Rectif Envoi.", true);
         running = false;
         await chrome.runtime.sendMessage({ type: "rectif:finished", jobId: job.jobId, ok, ko, paused: true }).catch(() => {});
         return;
@@ -359,7 +427,7 @@
   if (typeof chrome === "undefined" || !chrome.runtime?.onMessage) return; // hors extension (tests)
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (msg.type === "rectif:ping") {
-      reply({ ok: true, running, ready: !!find(S.newMail) });
+      reply({ ok: true, running, ready: !!find(S.newMail), jobId: currentJobId, hidden: isHidden() });
     } else if (msg.type === "rectif:diagnose") {
       if (running) return reply({ error: "un envoi est en cours" });
       diagnose(msg.item).then((r) => reply({ report: r }));

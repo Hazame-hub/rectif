@@ -26,6 +26,17 @@ non approuvées : il faut demander à l'informatique de l'autoriser.
 6. **Envoyer toutes les factures** → taper `ENVOYER`. L'envoi se déroule dans l'onglet Outlook,
    avec un bandeau de suivi et un bouton « Arrêter ».
 
+## Pendant l'envoi (important)
+
+- **Laissez l'onglet Outlook affiché.** Si vous passez sur un autre onglet ou réduisez la fenêtre,
+  l'envoi se met en pause tout seul et reprend dès que vous revenez sur Outlook.
+- Pour travailler à côté : ouvrez vos autres programmes dans une **autre fenêtre**, sans réduire ni
+  recouvrir entièrement celle d'Outlook.
+- Si Outlook se recharge pendant l'envoi, l'extension reprend toute seule à la facture suivante
+  (dans les 2 minutes).
+- En cas d'erreur, un second essai est fait automatiquement, sauf si « Envoyer » avait déjà été cliqué :
+  la facture est alors marquée « À vérifier » (à contrôler dans « Éléments envoyés »), jamais renvoyée.
+
 ## Mettre à jour l'extension
 
 Remplacer le contenu du dossier `rectif-envoi` par la nouvelle version, puis dans
